@@ -1,7 +1,35 @@
+import time
+
 import cv2
 import numpy as np
 from collections import deque
 from typing import Optional, List
+
+
+# ---------- Contador de FPS ----------
+class FPSCounter:
+    """FPS suavizados con media móvil exponencial, para que el número no salte en cada fotograma."""
+    def __init__(self, alpha=0.1):
+        self.alpha, self.prev, self.fps = alpha, None, 0.0
+
+    def tick(self):
+        """Llamar una vez por fotograma. Devuelve los FPS actuales."""
+        now = time.perf_counter()
+        if self.prev is not None:
+            inst = 1.0 / max(now - self.prev, 1e-6)
+            self.fps = inst if self.fps == 0 else (1 - self.alpha) * self.fps + self.alpha * inst
+        self.prev = now
+        return self.fps
+
+
+def draw_fps(img, fps):
+    """Escribe los FPS en la esquina inferior derecha (blanco con borde negro, nunca rojo)."""
+    text = f"FPS: {fps:.1f}"
+    (tw, _), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 0.6, 2)
+    pos = (img.shape[1] - tw - 10, img.shape[0] - 10)
+    cv2.putText(img, text, pos, cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 4)
+    cv2.putText(img, text, pos, cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
+    return img
 
 # ---------- Configuración ----------
 DEBUG = False                        # True: muestra las máscaras de depuración (Azul, Paredes, Marcas)
@@ -309,17 +337,19 @@ def main():
     best_idx = 0                     # punto más avanzado alcanzado en el camino óptimo
     frame_count = 0
 
+    fps_counter = FPSCounter()
     while True:
         ret, frame = cap.read()
         if not ret:
             print("No llega imagen de la cámara")
             break
+        fps = fps_counter.tick()
 
         pts = find_markers(frame)
         if pts is None:
             cv2.putText(frame, "No veo los 4 marcadores", (10, 30),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 0, 255), 2)
-            cv2.imshow("Camara", frame)
+            cv2.imshow("Camara", draw_fps(frame, fps))
             if cv2.waitKey(1) & 0xFF == ord('q'):
                 break
             continue
@@ -339,14 +369,14 @@ def main():
 
         if graph is None:
             draw_status(board, "Estabilizando camara...", (0, 0, 255))
-            cv2.imshow("Camara", frame)
-            cv2.imshow("Tablero", board)
+            cv2.imshow("Camara", draw_fps(frame, fps))
+            cv2.imshow("Tablero", draw_fps(board, fps))
             continue
 
         if not path:
             draw_status(board, "No encuentro entrada/salida: pulsa 'm'", (0, 0, 255))
-            cv2.imshow("Camara", frame)
-            cv2.imshow("Tablero", board)
+            cv2.imshow("Camara", draw_fps(frame, fps))
+            cv2.imshow("Tablero", draw_fps(board, fps))
             continue
 
         # 1) Detectar la bola ANTES de dibujar nada en el tablero
@@ -385,8 +415,8 @@ def main():
                 draw_path(board, back, (0, 140, 255), 3)
                 draw_status(board, "Camino equivocado: vuelve atras", (255, 0, 255))
 
-        cv2.imshow("Camara", frame)
-        cv2.imshow("Tablero", board)
+        cv2.imshow("Camara", draw_fps(frame, fps))
+        cv2.imshow("Tablero", draw_fps(board, fps))
 
     cap.release()
     cv2.destroyAllWindows()
