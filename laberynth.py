@@ -327,6 +327,53 @@ def draw_status(img, text, color):
     cv2.putText(img, text, (10, 26), cv2.FONT_HERSHEY_SIMPLEX, 0.8, color, 2)
 
 
+# ---------- Juego (compartido con laberinto_virtual.py) ----------
+def play_frame(board, graph, path, entrance, exit_cell, best_idx, extra_draw=None):
+    """Detecta la bola, dibuja camino/entrada/salida y el estado sobre el tablero.
+    extra_draw(board): dibujo adicional bajo el camino (el laberinto virtual dibuja ahí sus paredes).
+    Devuelve el nuevo best_idx (punto más avanzado alcanzado en el camino óptimo)."""
+    # 1) Detectar la bola ANTES de dibujar nada en el tablero
+    mask = red_mask(board)
+    ys, xs = np.nonzero(mask)
+    ball_found = len(xs) > MIN_BALL_PX
+    if ball_found:
+        bx, by = xs.mean(), ys.mean()
+        cell = (int((by / S - Y0) // CELL), int((bx / S - X0) // CELL))
+
+    if extra_draw is not None:
+        extra_draw(board)
+
+    # 2) Dibujar camino óptimo, entrada (verde) y salida (magenta, nunca rojo)
+    draw_path(board, path, (120, 220, 120), 6)
+    cv2.circle(board, cell_center_px(entrance), 10, (0, 160, 0), 2)
+    cv2.circle(board, cell_center_px(exit_cell), 10, (255, 0, 255), 2)
+
+    # 3) Estado
+    if not ball_found:
+        draw_status(board, "Bola no detectada", (100, 100, 100))
+    else:
+        cv2.circle(board, (int(bx), int(by)), 10, (0, 0, 0), 2)
+        if cell not in graph:
+            draw_status(board, "Bola fuera del laberinto", (100, 100, 100))
+        elif cell == exit_cell:
+            best_idx = len(path) - 1
+            draw_status(board, "SALIDA! Laberinto completado", (0, 160, 0))
+        elif cell in path:
+            idx = path.index(cell)
+            progress = int(100 * idx / (len(path) - 1))
+            if idx >= best_idx:
+                best_idx = idx
+                draw_status(board, f"Buen camino  ({progress}%)", (0, 160, 0))
+            else:
+                draw_status(board, f"Retrocediendo  ({progress}%)", (0, 170, 220))
+        else:
+            back = bfs_nearest(graph, cell, path)   # vuelta al punto más cercano del camino
+            draw_path(board, back, (0, 140, 255), 3)
+            draw_status(board, "Camino equivocado: vuelve atras", (255, 0, 255))
+
+    return best_idx
+
+
 # ---------- Bucle principal ----------
 def main():
     cap = cv2.VideoCapture(CAM_INDEX, cv2.CAP_DSHOW)
@@ -379,41 +426,7 @@ def main():
             cv2.imshow("Tablero", draw_fps(board, fps))
             continue
 
-        # 1) Detectar la bola ANTES de dibujar nada en el tablero
-        mask = red_mask(board)
-        ys, xs = np.nonzero(mask)
-        ball_found = len(xs) > MIN_BALL_PX
-        if ball_found:
-            bx, by = xs.mean(), ys.mean()
-            cell = (int((by / S - Y0) // CELL), int((bx / S - X0) // CELL))
-
-        # 2) Dibujar camino óptimo, entrada (verde) y salida (magenta, nunca rojo)
-        draw_path(board, path, (120, 220, 120), 6)
-        cv2.circle(board, cell_center_px(entrance), 10, (0, 160, 0), 2)
-        cv2.circle(board, cell_center_px(exit_cell), 10, (255, 0, 255), 2)
-
-        # 3) Estado
-        if not ball_found:
-            draw_status(board, "Bola no detectada", (100, 100, 100))
-        else:
-            cv2.circle(board, (int(bx), int(by)), 10, (0, 0, 0), 2)
-            if cell not in graph:
-                draw_status(board, "Bola fuera del laberinto", (100, 100, 100))
-            elif cell == exit_cell:
-                best_idx = len(path) - 1
-                draw_status(board, "SALIDA! Laberinto completado", (0, 160, 0))
-            elif cell in path:
-                idx = path.index(cell)
-                progress = int(100 * idx / (len(path) - 1))
-                if idx >= best_idx:
-                    best_idx = idx
-                    draw_status(board, f"Buen camino  ({progress}%)", (0, 160, 0))
-                else:
-                    draw_status(board, f"Retrocediendo  ({progress}%)", (0, 170, 220))
-            else:
-                back = bfs_nearest(graph, cell, path)   # vuelta al punto más cercano del camino
-                draw_path(board, back, (0, 140, 255), 3)
-                draw_status(board, "Camino equivocado: vuelve atras", (255, 0, 255))
+        best_idx = play_frame(board, graph, path, entrance, exit_cell, best_idx)
 
         cv2.imshow("Camara", draw_fps(frame, fps))
         cv2.imshow("Tablero", draw_fps(board, fps))
