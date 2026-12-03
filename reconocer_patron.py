@@ -28,6 +28,32 @@ import time
 import cv2
 import numpy as np
 
+
+# ---------- Contador de FPS ----------
+class FPSCounter:
+    """FPS suavizados con media móvil exponencial, para que el número no salte en cada fotograma."""
+    def __init__(self, alpha=0.1):
+        self.alpha, self.prev, self.fps = alpha, None, 0.0
+
+    def tick(self):
+        """Llamar una vez por fotograma. Devuelve los FPS actuales."""
+        now = time.perf_counter()
+        if self.prev is not None:
+            inst = 1.0 / max(now - self.prev, 1e-6)
+            self.fps = inst if self.fps == 0 else (1 - self.alpha) * self.fps + self.alpha * inst
+        self.prev = now
+        return self.fps
+
+
+def draw_fps(img, fps):
+    """Escribe los FPS en la esquina inferior derecha (blanco con borde negro, nunca rojo)."""
+    text = f"FPS: {fps:.1f}"
+    (tw, _), _ = cv2.getTextSize(text, cv2.FONT_HERSHEY_SIMPLEX, 0.6, 2)
+    pos = (img.shape[1] - tw - 10, img.shape[0] - 10)
+    cv2.putText(img, text, pos, cv2.FONT_HERSHEY_SIMPLEX, 0.6, (0, 0, 0), 4)
+    cv2.putText(img, text, pos, cv2.FONT_HERSHEY_SIMPLEX, 0.6, (255, 255, 255), 2)
+    return img
+
 FIGURAS = {"triangulo", "cuadrado", "circulo", "estrella"}
 SINONIMOS = {
     "triángulo": "triangulo", "círculo": "circulo", "circunferencia": "circulo",
@@ -361,6 +387,7 @@ def modo_camara(args, patron, patron_txt):
         fase, registradas, fig_prev, racha, vacios = "esperando", [], None, 0, 0
         inicio_espera, sin_fig, mensaje, patron_correcto = None, 0, None, False
 
+    fps_counter = FPSCounter()
     while True:
         ok, frame = cap.read()
         if not ok or frame is None:
@@ -370,6 +397,7 @@ def modo_camara(args, patron, patron_txt):
                 break
             continue
         fallos = 0
+        fps = fps_counter.tick()
         if espejo:
             frame = cv2.flip(frame, 1)
 
@@ -454,7 +482,7 @@ def modo_camara(args, patron, patron_txt):
             frame, roi_coords, det, mascara, ver_debug,
             registradas, patron, fase, mensaje, progreso_espera, restante
         )
-        cv2.imshow("Reconocimiento de patron", salida)
+        cv2.imshow("Reconocimiento de patron", draw_fps(salida, fps))
 
         tecla = cv2.waitKey(1) & 0xFF
         if tecla == ord("q"):
