@@ -44,8 +44,8 @@ COLS, ROWS, CELL = 9, 6, 25
 X0, Y0 = (PAGE_W - COLS*CELL) / 2, (PAGE_H - ROWS*CELL) / 2 + 3    # esquina del laberinto (36, 33)
 S = 2                                # px por mm en la imagen enderezada
 
-lower1, upper1 = (0, 120, 70), (10, 255, 255)        # rojo (dos rangos)
-lower2, upper2 = (170, 120, 70), (179, 255, 255)
+# Bola amarilla (plastilina): un solo rango de tono, el amarillo no da la vuelta en H como el rojo
+BALL_LOW, BALL_HIGH = (18, 100, 100), (35, 255, 255)
 BLUE_LOW, BLUE_HIGH = (95, 60, 80), (130, 255, 255)
 MIN_BALL_PX = 50
 MIN_ENTRANCE_PX = 80                 # píxeles mínimos del círculo con la 'S'
@@ -98,11 +98,11 @@ def custom_erode(img):
 
 
 # ---------- Visión ----------
-def red_mask(img):
-    """Máscara de la bola roja: desenfoque gaussiano (P3) + rangos HSV (P1)."""
+def ball_mask(img):
+    """Máscara de la bola amarilla: desenfoque gaussiano (P3) + rango HSV (P1)."""
     _, blurred = gaussian_blur(img, sigma=2, filter_shape=[11, 11])
     hsv = cv2.cvtColor(blurred, cv2.COLOR_BGR2HSV)
-    return cv2.inRange(hsv, lower1, upper1) + cv2.inRange(hsv, lower2, upper2)
+    return cv2.inRange(hsv, BALL_LOW, BALL_HIGH)
 
 
 def find_markers(frame):
@@ -141,16 +141,16 @@ def wall_mask(warped):
     walls = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 51, 15)
     raw_pct = 100 * np.count_nonzero(walls) / walls.size
 
-    # La bola roja no es pared. En vez de borrar una zona alrededor de la bola (que se
+    # La bola no es pared. En vez de borrar una zona alrededor de la bola (que se
     # llevaba por delante las paredes que la bola tocaba), quitamos solo los píxeles
-    # con color: las paredes son grises (saturación baja) y la bola es roja (saturación alta).
+    # con color: las paredes son grises (saturación baja) y la bola es amarilla (saturación alta).
     hsv = cv2.cvtColor(warped, cv2.COLOR_BGR2HSV)
     walls[hsv[:, :, 1] > 110] = 0
-    red_pct = 100 * np.count_nonzero(red_mask(warped)) / walls.size
+    ball_pct = 100 * np.count_nonzero(ball_mask(warped)) / walls.size
 
     walls = custom_dilate(custom_erode(walls))      # apertura: quita ruido
     final_pct = 100 * np.count_nonzero(walls) / walls.size
-    print(f"  Paredes: {raw_pct:.1f}% tras umbral, {final_pct:.1f}% final | rojo: {red_pct:.2f}%")
+    print(f"  Paredes: {raw_pct:.1f}% tras umbral, {final_pct:.1f}% final | bola: {ball_pct:.2f}%")
     if DEBUG:
         cv2.imshow("Paredes", walls)
     return walls > 0
@@ -198,7 +198,7 @@ def build_graph(walls):
 
 def ball_cell(warped):
     """Celda en la que está la bola, o None."""
-    ys, xs = np.nonzero(red_mask(warped))
+    ys, xs = np.nonzero(ball_mask(warped))
     if len(xs) <= MIN_BALL_PX:
         return None
     cell = (int((ys.mean() / S - Y0) // CELL), int((xs.mean() / S - X0) // CELL))
@@ -211,7 +211,7 @@ def find_entrance(warped, ball):
     gray = cv2.cvtColor(warped, cv2.COLOR_BGR2GRAY)
     marks = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
                                   cv2.THRESH_BINARY_INV, 51, 15)
-    marks[red_mask(warped) > 0] = 0
+    marks[ball_mask(warped) > 0] = 0
     if DEBUG:
         cv2.imshow("Marcas", marks)
 
@@ -333,7 +333,7 @@ def play_frame(board, graph, path, entrance, exit_cell, best_idx, extra_draw=Non
     extra_draw(board): dibujo adicional bajo el camino (el laberinto virtual dibuja ahí sus paredes).
     Devuelve el nuevo best_idx (punto más avanzado alcanzado en el camino óptimo)."""
     # 1) Detectar la bola ANTES de dibujar nada en el tablero
-    mask = red_mask(board)
+    mask = ball_mask(board)
     ys, xs = np.nonzero(mask)
     ball_found = len(xs) > MIN_BALL_PX
     if ball_found:

@@ -34,11 +34,9 @@ frame_width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
 frame_height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
 print(f"Resolución: {frame_width}x{frame_height}")
 
-# Rojo: dos rangos de tono
-lower1 = np.array([0, 120, 70])
-upper1 = np.array([10, 255, 255])
-lower2 = np.array([170, 120, 70])
-upper2 = np.array([180, 255, 255])
+# Amarillo (plastilina): un solo rango de tono
+BALL_LOW = np.array([18, 100, 100])
+BALL_HIGH = np.array([35, 255, 255])
 
 while True:
     ret, frame = cap.read()
@@ -48,7 +46,7 @@ while True:
 
     _, blurred = gaussian_blur(frame, sigma=2, filter_shape=[11, 11])
     hsv = cv2.cvtColor(blurred, cv2.COLOR_BGR2HSV)
-    mask = cv2.inRange(hsv, lower1, upper1) + cv2.inRange(hsv, lower2, upper2)
+    mask = cv2.inRange(hsv, BALL_LOW, BALL_HIGH)
     mask = custom_dilate(custom_erode(mask))   # apertura
     mask = custom_erode(custom_dilate(mask))   # cierre
 
