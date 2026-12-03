@@ -511,6 +511,7 @@ def modo_camara(args, patron, patron_txt):
 
     cap.release()
     cv2.destroyAllWindows()
+    return patron_correcto                 # True si se ha desbloqueado (lo usa main.py)
 
 
 def main():
