@@ -6,7 +6,7 @@ El patrón es una lista separada por comas ('*' = cualquier figura):
     "triangulo, circulo, estrella, cuadrado"
 
 Funcionamiento:
-- Coloca cada figura DENTRO del recuadro central de la pantalla.
+- Coloca cada figura DENTRO del recuadro central de la pantalla (sin tocar los bordes).
 - Al entrar una figura, espera 2 segundos para estabilizarla y luego la registra.
 - Muestra "FIGURA REGISTRADA", marca esa posición en verde (correcta) o rojo (incorrecta)
   y espera a que la saques del recuadro.
@@ -18,7 +18,7 @@ Uso:
     python reconocer_patron.py --listar
     python reconocer_patron.py --patron "triangulo, circulo, estrella, cuadrado" --camara 1
 
-Teclas:  q = salir | p = nuevo patrón | r = reiniciar | m = espejo | d = ver máscara | s = captura
+Teclas:  q = salir | p = nuevo patrón | r = reiniciar | m = espejo | d = ver máscara | b = fijar fondo | s = captura
 """
 
 import argparse
@@ -59,35 +59,50 @@ def coincide(esperada, detectada):
 def clasificar_figura(contorno):
     perimetro = cv2.arcLength(contorno, True)
     area = cv2.contourArea(contorno)
-    if perimetro == 0:
+    if perimetro <= 0 or area <= 0:
         return None
 
     circularidad = 4 * np.pi * area / (perimetro ** 2)
-    hull_area = cv2.contourArea(cv2.convexHull(contorno))
-    solidez = area / max(hull_area, 1.0)
+    hull = cv2.convexHull(contorno)
+    hull_area = cv2.contourArea(hull)
+    if hull_area <= 0:
+        return None
+    solidez = area / hull_area
 
-    aprox = cv2.approxPolyDP(contorno, 0.03 * perimetro, True)
-    v = len(aprox)
-
-    # Estrella: forma cóncava (baja solidez) y varios vértices
-    if solidez < 0.76 and v >= 6:
-        return "estrella"
-
-    # Formas convexas
-    if solidez < 0.78:
+    _, _, w, h = cv2.boundingRect(contorno)
+    ratio = w / max(h, 1)
+    if not (0.45 <= ratio <= 2.2):
         return None
 
+    # Aproximación poligonal adaptada al perímetro
+    aprox = cv2.approxPolyDP(contorno, 0.028 * perimetro, True)
+    v = len(aprox)
+
+    # 1. Estrella (5 puntas = ~10 vértices, cóncava con solidez media-baja)
+    if 0.38 <= solidez <= 0.72 and 7 <= v <= 13 and circularidad < 0.55:
+        if 0.65 <= ratio <= 1.5:
+            return "estrella"
+        return None
+
+    # Las demás figuras son convexas: descartamos manchas o sombras irregulares
+    if solidez < 0.84:
+        return None
+
+    # 2. Triángulo
     if v == 3:
         return "triangulo"
 
+    # 3. Cuadrado / Rectángulo
     if v == 4:
-        _, _, w, h = cv2.boundingRect(aprox)
-        ratio = w / max(h, 1)
-        if 0.4 <= ratio <= 2.5:
+        # Comprobamos que el área llene bien su caja mínima rotada
+        rect_rot = cv2.minAreaRect(contorno)
+        area_rect = rect_rot[1][0] * rect_rot[1][1]
+        if area_rect > 0 and (area / area_rect) > 0.72:
             return "cuadrado"
         return None
 
-    if v >= 5 and circularidad > 0.70:
+    # 4. Círculo
+    if v >= 5 and circularidad > 0.78 and 0.72 <= ratio <= 1.38:
         return "circulo"
 
     return None
@@ -106,45 +121,74 @@ def obtener_roi(frame):
     return x1, y1, x2, y2
 
 
-def detectar_figura_en_roi(frame, roi_coords, area_min):
-    """Detecta la figura principal dentro del recuadro probando Otsu (claro/oscuro) y Canny."""
+def eliminar_sombras(gris):
+    """
+    Normaliza la iluminación dividiendo la imagen entre su fondo suavizado.
+    Las sombras graduales (mano, móvil, luz lateral) se neutralizan dejando
+    únicamente los cambios bruscos de contraste propios de las figuras.
+    """
+    suave = cv2.GaussianBlur(gris, (5, 5), 0)
+    # Estimación del mapa de iluminación (kernel impar grande relativo al ROI)
+    k = max(31, (min(gris.shape[:2]) // 4) | 1)
+    iluminacion = cv2.GaussianBlur(suave, (k, k), 0)
+    normalizada = cv2.divide(suave, iluminacion, scale=255)
+    return normalizada
+
+
+def detectar_figura_en_roi(frame, roi_coords, area_min, fondo_gris=None):
+    """Detecta la figura principal dentro del recuadro ignorando sombras."""
     x1, y1, x2, y2 = roi_coords
     roi = frame[y1:y2, x1:x2]
     rh, rw = roi.shape[:2]
     area_roi = rh * rw
 
     gris = cv2.cvtColor(roi, cv2.COLOR_BGR2GRAY)
-    gris = cv2.GaussianBlur(gris, (5, 5), 0)
+
+    # Si el usuario fijó un fondo vacío (tecla 'b'), restamos diferencias de iluminación
+    if fondo_gris is not None and fondo_gris.shape == gris.shape:
+        norm_actual = eliminar_sombras(gris)
+        norm_fondo = eliminar_sombras(fondo_gris)
+        diff = cv2.absdiff(norm_actual, norm_fondo)
+        _, mask_fondo = cv2.threshold(diff, 28, 255, cv2.THRESH_BINARY)
+    else:
+        mask_fondo = None
+
+    norm = eliminar_sombras(gris)
     kernel = np.ones((3, 3), np.uint8)
 
-    # 1) Figura oscura sobre fondo claro
-    _, mask_inv = cv2.threshold(gris, 0, 255, cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU)
-    mask_inv = cv2.morphologyEx(mask_inv, cv2.MORPH_OPEN, kernel, iterations=1)
-    mask_inv = cv2.morphologyEx(mask_inv, cv2.MORPH_CLOSE, kernel, iterations=2)
+    # 1) Umbral adaptativo sobre imagen sin sombras (detecta figuras rellenas)
+    mask_adapt = cv2.adaptiveThreshold(
+        norm, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY_INV, 25, 10
+    )
+    mask_adapt = cv2.morphologyEx(mask_adapt, cv2.MORPH_OPEN, kernel, iterations=1)
+    mask_adapt = cv2.morphologyEx(mask_adapt, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8), iterations=2)
 
-    # 2) Figura clara sobre fondo oscuro
-    _, mask_norm = cv2.threshold(gris, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-    mask_norm = cv2.morphologyEx(mask_norm, cv2.MORPH_OPEN, kernel, iterations=1)
-    mask_norm = cv2.morphologyEx(mask_norm, cv2.MORPH_CLOSE, kernel, iterations=2)
-
-    # 3) Bordes (útil para figuras dibujadas solo con línea)
-    mask_canny = cv2.Canny(gris, 40, 120)
+    # 2) Bordes Canny sobre imagen sin sombras (detecta figuras dibujadas solo con línea)
+    mask_canny = cv2.Canny(norm, 50, 140)
     mask_canny = cv2.dilate(mask_canny, kernel, iterations=2)
-    mask_canny = cv2.morphologyEx(mask_canny, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+    mask_canny = cv2.morphologyEx(mask_canny, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8), iterations=1)
 
+    candidatas = [m for m in (mask_fondo, mask_adapt, mask_canny) if m is not None]
     mejor = None
-    mascara_usada = mask_inv
+    mascara_usada = mask_adapt
+    margen_borde = 6  # Píxeles de margen para descartar manos/sombras que entran desde fuera
 
-    for mascara in (mask_inv, mask_norm, mask_canny):
-        contornos, _ = cv2.findContours(mascara, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
+    for mascara in candidatas:
+        # RETR_EXTERNAL evita detectar agujeros internos o dobles bordes
+        contornos, _ = cv2.findContours(mascara, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
         for c in contornos:
             area = cv2.contourArea(c)
-            if area < area_min or area > 0.82 * area_roi:
+            if area < area_min or area > 0.65 * area_roi:
                 continue
 
-            # Solo descarta si el contorno ocupa casi todo el recuadro entero
-            _, _, bw, bh = cv2.boundingRect(c)
-            if bw > 0.92 * rw and bh > 0.92 * rh:
+            bx, by, bw, bh = cv2.boundingRect(c)
+            # Descarta cualquier contorno que toque los bordes del recuadro (manos, sombras externas)
+            if (
+                bx <= margen_borde
+                or by <= margen_borde
+                or (bx + bw) >= (rw - margen_borde)
+                or (by + bh) >= (rh - margen_borde)
+            ):
                 continue
 
             figura = clasificar_figura(c)
@@ -155,13 +199,20 @@ def detectar_figura_en_roi(frame, roi_coords, area_min):
             if m["m00"] == 0:
                 continue
 
-            if mejor is None or area > mejor["area"]:
+            # Priorizamos la figura más centrada y con buen tamaño
+            cx_local = m["m10"] / m["m00"]
+            cy_local = m["m01"] / m["m00"]
+            dist_centro = np.hypot(cx_local - rw / 2, cy_local - rh / 2)
+            puntuacion = area / (1.0 + 0.01 * dist_centro)
+
+            if mejor is None or puntuacion > mejor["puntuacion"]:
                 c_global = c + np.array([[[x1, y1]]])
                 mejor = {
                     "figura": figura,
                     "contorno": c_global,
                     "area": area,
-                    "centro": (int(m["m10"] / m["m00"]) + x1, int(m["m01"] / m["m00"]) + y1),
+                    "puntuacion": puntuacion,
+                    "centro": (int(cx_local) + x1, int(cy_local) + y1),
                 }
                 mascara_usada = mascara
 
@@ -300,9 +351,10 @@ def modo_camara(args, patron, patron_txt):
     patron_correcto = False
     espejo = args.espejo
     ver_debug = False
+    fondo_gris = None
     fallos = 0
     print(f"Patrón: {patron_txt}")
-    print("q = salir | p = nuevo patrón | r = reiniciar | m = espejo | d = ver máscara | s = captura")
+    print("q = salir | p = nuevo patrón | r = reiniciar | m = espejo | d = ver máscara | b = fijar fondo | s = captura")
 
     def reiniciar():
         nonlocal fase, registradas, fig_prev, racha, vacios, inicio_espera, sin_fig, mensaje, patron_correcto
@@ -323,7 +375,7 @@ def modo_camara(args, patron, patron_txt):
 
         n = len(patron)
         roi_coords = obtener_roi(frame)
-        det, mascara = detectar_figura_en_roi(frame, roi_coords, args.area_min)
+        det, mascara = detectar_figura_en_roi(frame, roi_coords, args.area_min, fondo_gris)
         fig_actual = det["figura"] if det is not None else None
 
         progreso_espera, restante = 0.0, 0.0
@@ -352,12 +404,10 @@ def modo_camara(args, patron, patron_txt):
 
                 transcurrido = time.time() - inicio_espera
                 if transcurrido < args.espera:
-                    # Aún esperando a que se estabilice la figura
                     progreso_espera = transcurrido / args.espera
                     restante = args.espera - transcurrido
                     fig_prev, racha = None, 0
                 else:
-                    # Pasados los 2 segundos: confirma con frames seguidos
                     progreso_espera = 1.0
                     restante = 0.0
                     if fig_actual == fig_prev:
@@ -393,7 +443,6 @@ def modo_camara(args, patron, patron_txt):
             else:
                 sin_fig += 1
                 fig_prev, racha = None, 0
-                # Solo reinicia la espera si desaparece varios frames seguidos (evita cortes por parpadeo)
                 if sin_fig >= 5:
                     inicio_espera = None
                 elif inicio_espera is not None:
@@ -414,8 +463,13 @@ def modo_camara(args, patron, patron_txt):
             reiniciar()
         if tecla == ord("m"):
             espejo = not espejo
+            fondo_gris = None
         if tecla == ord("d"):
             ver_debug = not ver_debug
+        if tecla == ord("b"):
+            x1, y1, x2, y2 = roi_coords
+            fondo_gris = cv2.cvtColor(frame[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY)
+            print("Fondo de referencia guardado (pulsa 'b' de nuevo con el recuadro vacío para actualizar).")
         if tecla == ord("s"):
             cv2.imwrite("captura.png", salida)
             print("Guardado captura.png")
@@ -439,7 +493,7 @@ def main():
     ap.add_argument("--espejo", action="store_true", help="Voltea la imagen horizontalmente")
     ap.add_argument("--ancho", type=int, default=640)
     ap.add_argument("--alto", type=int, default=480)
-    ap.add_argument("--area-min", type=int, default=800, help="Área mínima en píxeles de una figura")
+    ap.add_argument("--area-min", type=int, default=1200, help="Área mínima en píxeles de una figura")
     ap.add_argument("--espera", type=float, default=2.0, help="Segundos de espera antes de leer la figura")
     ap.add_argument("--frames", type=int, default=8, help="Frames seguidos para confirmar tras la espera")
     ap.add_argument("--frames-vacio", type=int, default=6, help="Frames sin figura para pasar a la siguiente")
