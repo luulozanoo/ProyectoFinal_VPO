@@ -18,7 +18,7 @@ import cv2
 import numpy as np
 
 from laberynth import (ROWS, COLS, CELL, X0, Y0, S, MARK_C, PAGE_W, PAGE_H,
-                       FPSCounter, draw_fps, find_markers, bfs, play_frame)
+                       FPSCounter, draw_fps, find_markers, bfs, play_frame, Undistorter)
 
 # ---------- Configuración ----------
 CAM_INDEX = 1
@@ -94,12 +94,15 @@ def main():
     graph, walls, path = new_maze()
     best_idx = 0                     # punto más avanzado alcanzado en el camino óptimo
 
+    undistort = Undistorter()            # corrección de la distorsión (calibracion.csv)
+    undistort.configure(cap)             # misma resolución que la calibración
     fps_counter = FPSCounter()
     while True:
         ret, frame = cap.read()
         if not ret:
             print("No llega imagen de la cámara")
             break
+        frame = undistort(frame)
         fps = fps_counter.tick()
 
         pts = find_markers(frame)

@@ -1,3 +1,4 @@
+import os
 import time
 
 import cv2
@@ -337,7 +338,8 @@ def play_frame(board, graph, path, entrance, exit_cell, best_idx, extra_draw=Non
     ys, xs = np.nonzero(mask)
     ball_found = len(xs) > MIN_BALL_PX
     if ball_found:
-        bx, by = xs.mean(), ys.mean()
+        bx, by = xs.mean(), ys.mean()                              # centro de la bola
+        x1, y1, x2, y2 = xs.min(), ys.min(), xs.max(), ys.max()    # bounding box de la bola
         cell = (int((by / S - Y0) // CELL), int((bx / S - X0) // CELL))
 
     if extra_draw is not None:
@@ -352,7 +354,8 @@ def play_frame(board, graph, path, entrance, exit_cell, best_idx, extra_draw=Non
     if not ball_found:
         draw_status(board, "Bola no detectada", (100, 100, 100))
     else:
-        cv2.circle(board, (int(bx), int(by)), 10, (0, 0, 0), 2)
+        cv2.rectangle(board, (int(x1), int(y1)), (int(x2), int(y2)), (0, 0, 0), 2)   # bounding box (tracker)
+        cv2.circle(board, (int(bx), int(by)), 3, (0, 0, 0), -1)                       # centro
         if cell not in graph:
             draw_status(board, "Bola fuera del laberinto", (100, 100, 100))
         elif cell == exit_cell:
@@ -374,6 +377,63 @@ def play_frame(board, graph, path, entrance, exit_cell, best_idx, extra_draw=Non
     return best_idx
 
 
+# ---------- Calibración: corrección de la distorsión (calibración offline, P2) ----------
+CALIB_CSV = os.path.join(os.path.dirname(os.path.abspath(__file__)), "calibracion.csv")
+
+
+class Undistorter:
+    """Corrige la distorsión de la lente con los parámetros de calibracion.csv.
+    Los mapas de corrección se calculan una sola vez (con el primer frame) y luego
+    se aplica cv2.remap en cada frame, que es más rápido que cv2.undistort."""
+    def __init__(self, csv_path=CALIB_CSV):
+        self.p, self.maps, self.checked = None, None, False
+        try:
+            with open(csv_path, encoding="utf-8") as f:
+                rows = [l.strip().split(",") for l in f.readlines()[1:] if l.strip()]
+            self.p = {k: float(v) for k, v in rows}
+        except (OSError, ValueError) as e:
+            print(f"Calibración: no se pudo leer {csv_path} ({e}). Se sigue sin corregir la distorsión.")
+            return
+        p = self.p
+        self.K = np.array([[p["fx"], 0, p["cx"]], [0, p["fy"], p["cy"]], [0, 0, 1]], np.float64)
+        self.dist = np.array([p["k1"], p["k2"], p["p1"], p["p2"], p["k3"]], np.float64)
+        self.size = (int(p["ancho"]), int(p["alto"]))
+        print(f"Calibración cargada: {self.size[0]}x{self.size[1]}, RMS = {p['rms']:.3f} px")
+
+    def configure(self, cap):
+        """Pide a la cámara la resolución a la que se hizo la calibración."""
+        if self.p is None:
+            return
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.size[0])
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.size[1])
+        w, h = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+        print(f"Resolución de la cámara: {w}x{h}")
+
+    def _prepare(self, w, h):
+        W, H = self.size
+        if abs(w / h - W / H) > 0.01:
+            print(f"Calibración hecha a {W}x{H}, pero la cámara da {w}x{h} (otra proporción u orientación).\n"
+                  "  No se corrige la distorsión: recalibra con imágenes de esta cámara a esta resolución.")
+            return
+        s = w / W                                    # misma proporción: se escala la matriz K
+        K = self.K.copy()
+        K[:2] *= s
+        # Se mantiene la misma matriz K como matriz nueva: corrige sin deformar los bordes
+        # (con alpha=1 el modelo se extrapola fuera de la zona calibrada y las esquinas se pliegan)
+        self.maps = cv2.initUndistortRectifyMap(K, self.dist, None, K, (w, h), cv2.CV_16SC2)
+        print(f"Corrección de distorsión activa ({w}x{h})")
+
+    def __call__(self, frame):
+        if self.p is None:
+            return frame
+        if not self.checked:
+            self.checked = True
+            self._prepare(frame.shape[1], frame.shape[0])
+        if self.maps is None:
+            return frame
+        return cv2.remap(frame, self.maps[0], self.maps[1], cv2.INTER_LINEAR)
+
+
 # ---------- Bucle principal ----------
 def main():
     cap = cv2.VideoCapture(CAM_INDEX, cv2.CAP_DSHOW)
@@ -384,12 +444,15 @@ def main():
     best_idx = 0                     # punto más avanzado alcanzado en el camino óptimo
     frame_count = 0
 
+    undistort = Undistorter()            # corrección de la distorsión (calibracion.csv)
+    undistort.configure(cap)             # misma resolución que la calibración
     fps_counter = FPSCounter()
     while True:
         ret, frame = cap.read()
         if not ret:
             print("No llega imagen de la cámara")
             break
+        frame = undistort(frame)
         fps = fps_counter.tick()
 
         pts = find_markers(frame)
