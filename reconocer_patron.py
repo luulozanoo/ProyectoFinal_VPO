@@ -13,7 +13,11 @@ Funcionamiento:
     * Si es CORRECTO: muestra PATRON CORRECTO unos segundos y sale del programa.
     * Si es INCORRECTO: muestra PATRON INCORRECTO unos segundos y reinicia solo.
 
-Teclas:  q = salir | p = nuevo patrón | r = reiniciar | d = ver máscara | b = fijar fondo | s = captura
+Uso:
+    python reconocer_patron.py --listar
+    python reconocer_patron.py --patron "triangulo, circulo, estrella, cuadrado" --camara 1
+
+Teclas:  r = reiniciar | q = salir
 """
 
 import argparse  #Leer argumentos
@@ -375,7 +379,7 @@ def modo_camara(args, patron, patron_txt):
     fondo_gris = None
     fallos = 0
     print(f"Patrón: {patron_txt}")
-    print("q = salir | p = nuevo patrón | r = reiniciar | m = espejo | d = ver máscara | b = fijar fondo | s = captura")
+    print("r = reiniciar | q = salir")
 
     def reiniciar():
         nonlocal fase, registradas, fig_prev, racha, vacios, inicio_espera, sin_fig, mensaje, patron_correcto
@@ -484,25 +488,6 @@ def modo_camara(args, patron, patron_txt):
             break
         if tecla == ord("r"):
             reiniciar()
-        if tecla == ord("m"):
-            espejo = not espejo
-            fondo_gris = None
-        if tecla == ord("d"):
-            ver_debug = not ver_debug
-        if tecla == ord("b"):
-            x1, y1, x2, y2 = roi_coords
-            fondo_gris = cv2.cvtColor(frame[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY)
-            print("Fondo de referencia guardado (pulsa 'b' de nuevo con el recuadro vacío para actualizar).")
-        if tecla == ord("s"):
-            cv2.imwrite("captura.png", salida)
-            print("Guardado captura.png")
-        if tecla == ord("p"):
-            nuevo = input("Nuevo patrón (ej: triangulo, circulo, estrella, cuadrado): ")
-            try:
-                patron, patron_txt = parsear_patron(nuevo), nuevo
-                reiniciar()
-            except ValueError as e:
-                print(e)
 
     cap.release()
     cv2.destroyAllWindows()
