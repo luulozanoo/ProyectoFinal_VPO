@@ -1,12 +1,11 @@
 """
-Reconocimiento secuencial (una a una) de un patrón de figuras geométricas.
+Reconocimiento secuencial de un patrón de figuras geométricas.
 
 Figuras: triangulo, cuadrado, circulo, estrella
-El patrón es una lista separada por comas ('*' = cualquier figura):
-    "triangulo, circulo, estrella, cuadrado"
+El patrón se genera de manera aleatoria
 
 Funcionamiento:
-- Coloca cada figura DENTRO del recuadro central de la pantalla (sin tocar los bordes).
+- Colocar cada figura DENTRO del recuadro central de la pantalla (sin tocar los bordes).
 - Al entrar una figura, espera 2 segundos para estabilizarla y luego la registra.
 - Muestra "FIGURA REGISTRADA", marca esa posición en verde (correcta) o rojo (incorrecta)
   y espera a que la saques del recuadro.
@@ -14,14 +13,10 @@ Funcionamiento:
     * Si es CORRECTO: muestra PATRON CORRECTO unos segundos y sale del programa.
     * Si es INCORRECTO: muestra PATRON INCORRECTO unos segundos y reinicia solo.
 
-Uso:
-    python reconocer_patron.py --listar
-    python reconocer_patron.py --patron "triangulo, circulo, estrella, cuadrado" --camara 1
-
-Teclas:  q = salir | p = nuevo patrón | r = reiniciar | m = espejo | d = ver máscara | b = fijar fondo | s = captura
+Teclas:  q = salir | p = nuevo patrón | r = reiniciar | d = ver máscara | b = fijar fondo | s = captura
 """
 
-import argparse
+import argparse  #Leer argumentos
 import sys
 import time
 
@@ -30,7 +25,7 @@ import numpy as np
 
 
 # ---------- Contador de FPS ----------
-class FPSCounter:
+class FPSCounter: #Evitamos saltos bruscos, porque suavizamos la tasa
     """FPS suavizados con media móvil exponencial, para que el número no salte en cada fotograma."""
     def __init__(self, alpha=0.1):
         self.alpha, self.prev, self.fps = alpha, None, 0.0
