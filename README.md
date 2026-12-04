@@ -7,7 +7,7 @@
 
 Proyecto Final de **Visión por Ordenador I** (3º de Ingeniería Matemática – Curso 2026/27, Escuela Técnica Superior de Ingeniería ICAI).
 
-El sistema implementa una arquitectura integral de **visión por ordenador clásica en tiempo real** (sin modelos de *Deep Learning*) que utiliza la cámara de un smartphone conectada al ordenador mediante **iVCam** como sensor óptico de entrada. La aplicación combina un **bloque de control de acceso biométrico-geométrico** mediante reconocimiento secuencial de figuras con un **sistema interactivo de seguimiento y navegación asistida** sobre un laberinto físico o generado en Realidad Aumentada.
+El sistema implementa una arquitectura integral de **visión por ordenador clásica en tiempo real**  que utiliza la cámara de un smartphone conectada al ordenador mediante **iVCam** como sensor óptico de entrada. La aplicación combina un **bloque de control de acceso biométrico-geométrico** mediante reconocimiento secuencial de figuras con un **sistema interactivo de seguimiento y navegación asistida** sobre un laberinto físico o generado en Realidad Aumentada.
 
 ---
 
