@@ -28,7 +28,7 @@ El sistema implementa una arquitectura integral de **visión por ordenador clás
 El flujo de ejecución está orquestado por `main.py` y se divide en tres etapas claramente diferenciadas: una fase previa de calibración *offline* y dos bloques encadenados en tiempo real.
 
 ```text
-[Calibración Offline] ──► Parámetros Intrínsecos (K), Distorsión (d) y RMS = 0.6764 px
+[Calibración Offline] ──► Parámetros Intrínsecos (K), Distorsión (d) y RMS = 0.383 px
                                                 │
                                                 ▼
 ┌───────────────────────────────────────────────────────────────────────────────────┐
@@ -40,7 +40,7 @@ El flujo de ejecución está orquestado por `main.py` y se divide en tres etapas
                                                 ▼
 ┌───────────────────────────────────────────────────────────────────────────────────┐
 │  2. BLOQUE DE JUEGO Y TRACKING (laberynth.py / laberinto_virtual.py)              │
-│     4 Marcadores Azules ─► Homografía Cenital (M) ─► Segmentación Bola Roja (HSV) │
+│     4 Marcadores Azules ─► Homografía Cenital (M) ─► Bola Amarilla (HSV) + BBox   │
 │     ─► Grafo 9×6 y Ruta Óptima (BFS) ─► Asistente en Vivo + Proyección AR (M⁻¹)   │
 └───────────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -53,10 +53,10 @@ El flujo de ejecución está orquestado por `main.py` y se divide en tres etapas
 | :--- | :--- |
 | `main.py` | **Orquestador principal.** Gestiona los argumentos de línea de comandos, lanza el bloqueo de seguridad y da paso al modo de laberinto seleccionado (`fisico` o `virtual`). |
 | `reconocer_patron.py` | **Sistema de seguridad.** Detecta y clasifica figuras geométricas (`triangulo`, `circulo`, `estrella`, `cuadrado`) una a una dentro de una ROI central mediante invariantes geométricos y una máquina de estados finitos. |
-| `laberynth.py` | **Laberinto físico y motor de visión.** Rectifica el tablero A4 mediante homografía, reconstruye el grafo de paredes a partir de la imagen impresa, calcula rutas óptimas con BFS y rastrea la bola roja en tiempo real. |
+| `laberynth.py` | **Laberinto físico y motor de visión.** Rectifica el tablero A4 mediante homografía, reconstruye el grafo de paredes a partir de la imagen impresa, calcula rutas óptimas con BFS y rastrea la bola amarilla en tiempo real (bounding box y centro). Incluye la corrección de distorsión (`Undistorter`) a partir de `calibracion.csv`. |
 | `laberinto_virtual.py` | **Modo Realidad Aumentada (AR).** Genera laberintos aleatorios perfectos mediante búsqueda en profundidad (DFS) y proyecta sus paredes virtuales tanto en el tablero rectificado como sobre la imagen original de la cámara usando la homografía inversa ($M^{-1}$). |
-| `tracker.py` | **Prototipo de seguimiento.** Script independiente con suavizado gaussiano 2D, segmentación cromática dual en HSV, morfología vectorizada en cruz y ajuste de círculo envolvente mínimo (`cv2.minEnclosingCircle`). |
-| `calibracion_camara.ipynb` | **Calibración *offline*.** Cuaderno de Jupyter con el pipeline completo de calibración mediante patrón de ajedrez (Zhang) y cálculo del error de reproyección RMS. |
+| `calibracion_camara.ipynb` | **Calibración *offline*.** Cuaderno de Jupyter con el pipeline completo de calibración mediante patrón de ajedrez (Zhang) a partir de las capturas de iVCam y cálculo del error de reproyección RMS. Guarda los parámetros en `calibracion.csv`. |
+| `calibracion.csv` | **Parámetros de calibración.** $K$, coeficientes de distorsión, resolución (1280×720) y RMS; los lee `Undistorter` al arrancar. |
 | `LICENSE` | Licencia MIT del proyecto. |
 
 ---
@@ -64,13 +64,15 @@ El flujo de ejecución está orquestado por `main.py` y se divide en tres etapas
 ## Fundamento Técnico de los Módulos
 
 ### 1. Calibración Offline de la Cámara (`calibracion_camara.ipynb`)
-Antes de la ejecución en tiempo real se caracterizó la óptica del smartphone (conectado por iVCam) empleando un tablero de ajedrez plano de **$10 \times 7$ esquinas internas** con paso físico $\Delta x = \Delta y = 15\text{ mm}$. Las esquinas detectadas con `cv2.findChessboardCorners` se refinaron a precisión subpíxel mediante `cv2.cornerSubPix` (ventana $11 \times 11$, $\varepsilon = 0.01$) para estimar los parámetros con `cv2.calibrateCamera`:
+Antes de la ejecución en tiempo real se caracterizó la óptica del smartphone (conectado por iVCam) empleando un tablero de ajedrez plano de **$10 \times 7$ esquinas internas** con paso físico $\Delta x = \Delta y = 20\text{ mm}$ (15 capturas a $1280 \times 720$ con iVCam). Las esquinas detectadas con `cv2.findChessboardCorners` se refinaron a precisión subpíxel mediante `cv2.cornerSubPix` (ventana $11 \times 11$, $\varepsilon = 0.01$) para estimar los parámetros con `cv2.calibrateCamera` (flags `CALIB_FIX_K2 | CALIB_FIX_K3`, para evitar que el polinomio radial se dispare en los bordes):
 
 | Parámetro | Valores Obtenidos (OpenCV 4.8.0) | Interpretación |
 | :--- | :--- | :--- |
-| **Matriz Intrínseca ($K$)** | $f_x = 1544.8345\text{ px}, \quad f_y = 1556.3130\text{ px}$<br>$c_x = 770.9716\text{ px}, \quad c_y = 1018.6380\text{ px}$ | Distancias focales homogéneas y punto principal bien centrado. |
-| **Coeficientes de Distorsión ($d$)** | $k_1 = 0.3512, \quad k_2 = -2.7187, \quad k_3 = 7.8067$<br>$p_1 = -0.0131, \quad p_2 = -0.0007$ | Distorsión radial moderada y componente tangencial despreciable. |
-| **Error de Reproyección (RMS)** | **`0.6764 píxeles`** | Error subpíxel ($< 1\text{ px}$), validando la precisión geométrica. |
+| **Matriz Intrínseca ($K$)** | $f_x = 490.99\text{ px}, \quad f_y = 491.71\text{ px}$<br>$c_x = 640.37\text{ px}, \quad c_y = 362.66\text{ px}$ | Distancias focales homogéneas y punto principal bien centrado. |
+| **Coeficientes de Distorsión ($d$)** | $k_1 = 0.0303, \quad k_2 = k_3 = 0$ (fijados)<br>$p_1 = 0.0029, \quad p_2 = 0.0012$ | Distorsión radial leve y componente tangencial despreciable. |
+| **Error de Reproyección (RMS)** | **`0.383 píxeles`** | Error subpíxel ($< 1\text{ px}$), validando la precisión geométrica. |
+
+En tiempo real, `Undistorter` fija la captura a $1280 \times 720$, construye una sola vez el mapa de corrección (`cv2.initUndistortRectifyMap` con la misma $K$) y aplica `cv2.remap` a cada fotograma.
 
 ### 2. Autenticación Secuencial por Patrones (`reconocer_patron.py`)
 * **Normalización Anti-Sombras:** Sobre una región de interés (ROI) cuadrada central (80 % del área útil), se divide la imagen en escala de grises entre una estimación suavizada de su campo de iluminación (`cv2.divide`), neutralizando sombras proyectadas por la mano o focos laterales.
@@ -80,11 +82,12 @@ Antes de la ejecución en tiempo real se caracterizó la óptica del smartphone 
   * **Triángulo:** Polígono convexo ($S \ge 0.84$) con $v = 3$.
   * **Cuadrado:** Polígono convexo ($S \ge 0.84$) con $v = 4$ y ocupación $> 72\%$ de su caja mínima rotada (`cv2.minAreaRect`).
   * **Círculo:** Contorno convexo ($S \ge 0.84$) con $v \ge 5$ y circularidad $C > 0.78$.
-* **Decodificador FSM:** Máquina de estados finitos (`esperando` $\rightarrow$ `registrada` $\rightarrow$ `retirar` $\rightarrow$ `veredicto`) que exige **2.0 s** de estabilización continua y **8 frames** consecutivos para registrar cada figura, obligando a retirarla (**6 frames** vacíos) antes de leer la siguiente.
+* **Decodificador FSM (área mínima de figura: 1200 px²):** Máquina de estados finitos (`esperando` $\rightarrow$ `registrada` $\rightarrow$ `retirar` $\rightarrow$ `veredicto`) que exige **2.0 s** de estabilización continua y **8 frames** consecutivos para registrar cada figura, obligando a retirarla (**6 frames** vacíos) antes de leer la siguiente.
 
 ### 3. Laberinto Físico y Realidad Aumentada (`laberynth.py` y `laberinto_virtual.py`)
-* **Rectificación Perspectiva:** Localiza 4 marcadores azules en las esquinas de una hoja DIN A4 ($297 \times 210\text{ mm}$) mediante análisis de componentes conectadas (`cv2.connectedComponentsWithStats`) filtradas por cuadratura y factor de llenado, aplicando una transformación perspectiva (`cv2.warpPerspective`) a escala $S = 2\text{ px/mm}$ ($594 \times 420\text{ px}$).
-* **Reconstrucción de Grafo y Copiloto BFS:** En modo físico, extrae las paredes mediante umbralización adaptativa y filtrado de saturación HSV ($S \le 110$, evitando confundir la bola roja con una pared). Construye el grafo de conectividad de la rejilla de $9 \times 6$ celdas ($25\text{ mm}$ de lado), identifica automáticamente la entrada (`S`) y la salida abierta, y calcula en tiempo real la ruta más corta mediante **Búsqueda en Anchura (BFS)**, mostrando una ruta naranja de retorno si el jugador se desvía.
+* **Rectificación Perspectiva:** Localiza 4 marcadores azules en las esquinas de una hoja DIN A4 ($297 \times 210\text{ mm}$) segmentados en HSV ($H \in [95,130]$, $S \ge 60$, $V \ge 80$) y localizados con componentes conexas (`cv2.connectedComponentsWithStats`), uno por cuadrante, aplicando una transformación perspectiva (`cv2.warpPerspective`) a escala $S = 2\text{ px/mm}$ ($594 \times 420\text{ px}$).
+* **Reconstrucción de Grafo y Copiloto BFS:** En modo físico, extrae las paredes mediante umbralización adaptativa gaussiana (bloque 51, $C = 15$), descarta los píxeles saturados ($S > 110$, para no confundir la bola ni los marcadores con una pared) y limpia con apertura morfológica. Un tramo se considera pared si más del 60 % de su banda está ocupada (`WALL_THR = 0.6`). Construye el grafo de conectividad de la rejilla de $9 \times 6$ celdas ($25\text{ mm}$ de lado), identifica automáticamente la entrada (`S`) y la salida abierta, y calcula en tiempo real la ruta más corta mediante **Búsqueda en Anchura (BFS)**, mostrando una ruta naranja de retorno si el jugador se desvía.
+* **Seguimiento de la Bola:** Suavizado gaussiano, umbral HSV del amarillo ($H \in [18,35]$, $S \ge 100$, $V \ge 100$, mínimo 50 px) y *bounding box* con su centro, que se asigna a una casilla del grafo.
 * **Proyección Inversa en AR:** En modo virtual, `laberinto_virtual.py` genera un laberinto aleatorio perfecto mediante DFS y transforma los segmentos de pared al plano oblicuo de la cámara original multiplicando por la matriz de homografía inversa $M^{-1}$ (`cv2.perspectiveTransform`).
 * **Monitorización en Tiempo Real:** Todos los módulos incrustan en pantalla la tasa de refresco suavizada mediante media móvil exponencial (`FPSCounter`).
 
@@ -144,8 +147,6 @@ python reconocer_patron.py --listar
 # Probar únicamente el sistema de seguridad
 python reconocer_patron.py --patron "triangulo, circulo, estrella, cuadrado" --camara 1
 
-# Probar únicamente el tracker aislado de la bola roja
-python tracker.py
 ```
 
 ---
