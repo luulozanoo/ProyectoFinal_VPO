@@ -95,7 +95,7 @@ Antes de la ejecución en tiempo real se caracterizó la óptica del smartphone 
 ### Hardware Necesario
 1. **Cámara / Smartphone:** Teléfono móvil ejecutando **iVCam** (conectado por USB o Wi-Fi al PC) o webcam estándar.
 2. **Tablero de Juego (DIN A4):** Hoja impresa con 4 marcadores cuadrados azules centrados en las coordenadas `(14, 14)`, `(283, 14)`, `(283, 196)` y `(14, 196)` mm (con laberinto impreso para el modo físico o solo el marco exterior para el modo virtual).
-3. **Móvil a rastrear:** Bola o canica de color **rojo** saturado (diámetro recomendado $\approx 15\text{–}20\text{ mm}$).
+3. **Móvil a rastrear:** Bola o canica de color **amarillo** saturado (diámetro recomendado $\approx 15\text{–}20\text{ mm}$).
 4. **Tarjetas de Autenticación:** Figuras geométricas (triángulo, círculo, estrella y cuadrado) dibujadas o impresas sobre fondo claro.
 
 ### Dependencias Software
