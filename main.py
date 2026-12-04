@@ -34,7 +34,7 @@ ALIAS = {"fisico": "1", "físico": "1", "virtual": "2"}
 
 
 def leer_argumentos():
-    ap = argparse.ArgumentParser(description="Laberinto de bola con desbloqueo por patrón de figuras.")
+    ap = argparse.ArgumentParser(description="Laberinto con desbloqueo por patrón de figuras.")
     ap.add_argument("modo", nargs="?", help="'fisico' o 'virtual' (si no se pone, aparece un menú)")
     ap.add_argument("--patron", default=PATRON_DESBLOQUEO, help=f'Patrón de desbloqueo (por defecto: "{PATRON_DESBLOQUEO}")')
     ap.add_argument("--camara", type=int, default=1, help="Índice de la cámara (IVCam suele ser 1 o 2)")
@@ -75,7 +75,7 @@ def elegir_modo():
 def main():
     args = leer_argumentos()
 
-    # Comprobar el modo antes de nada, para no hacer el desbloqueo en balde
+    
     op = None
     if args.modo:
         op = ALIAS.get(args.modo.lower(), args.modo)
@@ -83,14 +83,14 @@ def main():
             print(f"Modo desconocido: {args.modo}  (usa 'fisico' o 'virtual')")
             return
 
-    # 1) Desbloqueo
+    
     if not args.sin_desbloqueo:
         if not desbloquear(args):
             print("\nJuego bloqueado: no se ha introducido el patrón correcto.")
             return
         print("\n¡Desbloqueado!")
 
-    # 2) Laberinto
+    
     if op is None:
         op = elegir_modo()
         if op is None:
