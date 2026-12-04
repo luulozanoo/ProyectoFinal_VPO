@@ -76,7 +76,7 @@ En tiempo real, `Undistorter` fija la captura a $1280 \times 720$, construye una
 
 ### 2. Autenticación Secuencial por Patrones (`reconocer_patron.py`)
 * **Normalización Anti-Sombras:** Sobre una región de interés (ROI) cuadrada central (80 % del área útil), se divide la imagen en escala de grises entre una estimación suavizada de su campo de iluminación (`cv2.divide`), neutralizando sombras proyectadas por la mano o focos laterales.
-* **Segmentación en Cascada:** Evalúa secuencialmente resta de fondo opcional (tecla `b`), umbralización adaptativa gaussiana (figuras rellenas) y detección de bordes Canny con cierre morfológico (figuras delineadas), descartando cualquier contorno que toque los bordes de la ROI.
+* **Segmentación en Cascada:** Evalúa secuencialmente umbralización adaptativa gaussiana (figuras rellenas) y detección de bordes Canny con cierre morfológico (figuras delineadas), descartando cualquier contorno que toque los bordes de la ROI.
 * **Clasificación por Invariantes Geométricos:** Tras simplificar los contornos con Douglas-Peucker (`cv2.approxPolyDP`, $\varepsilon = 0.028 \cdot P$), cada candidato se clasifica según su número de vértices ($v$), relación de aspecto, circularidad isoperimétrica ($C = \frac{4\pi A}{P^2}$) y solidez ($S = \frac{A}{A_{\text{hull}}}$):
   * **Estrella:** Forma cóncava ($0.38 \le S \le 0.72$) con $7 \le v \le 13$ y $C < 0.55$.
   * **Triángulo:** Polígono convexo ($S \ge 0.84$) con $v = 3$.
@@ -155,12 +155,7 @@ python reconocer_patron.py --patron "triangulo, circulo, estrella, cuadrado" --c
 
 | Módulo | Tecla | Acción |
 | :--- | :---: | :--- |
-| **Seguridad**<br>(`reconocer_patron.py`) | `d` | Activa/desactiva la miniatura de la máscara binaria en tiempo real. |
-| | `b` | Captura el fondo vacío de la ROI para activar la sustracción de iluminación. |
-| | `r` | Reinicia manualmente la secuencia registrada. |
-| | `p` | Permite introducir una nueva secuencia clave desde la consola. |
-| | `m` | Activa/desactiva el volteo horizontal (modo espejo). |
-| | `s` | Guarda una captura de pantalla (`captura.png`). |
+| **Seguridad**<br>(`reconocer_patron.py`) | `r` | Reinicia manualmente la secuencia registrada. |
 | | `q` | Cierra la aplicación. |
 | **Laberinto Físico**<br>(`laberynth.py`) | `m` | Fuerza una nueva lectura de las paredes, entrada y salida del tablero. |
 | | `r` | Reinicia el porcentaje de progreso del recorrido. |
