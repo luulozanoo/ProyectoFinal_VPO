@@ -177,7 +177,7 @@ Proyecto desarrollado por alumnos de 3º de Ingeniería Matemática en la **Univ
 | Autor/a | Rol / GitHub | Contacto |
 | :--- | :--- | :--- |
 | **Lucía Lozano** | [@luulozanoo](https://github.com/luulozanoo) | lucia.lozano110@gmail.com
-| **Gonzalo Velasco** | [@Gvlasco](https://github.com/Gvlasco/) 
+| **Gonzalo Velasco** | [@Gvlucas](https://github.com/Gvlucas/) 
 
 * **Repositorio oficial:** [https://github.com/luulozanoo/ProyectoFinal_VPO](https://github.com/luulozanoo/ProyectoFinal_VPO)
 * **Asignatura:** Visión por Ordenador I – Departamento de Telemática y Computación (ICAI).
